@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Field MDT · Side-by-side demo</title>
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/demo.css" />
+  </head>
+  <body class="demo">
+    <header class="demo-head">
+      <h1>Field MDT demo</h1>
+      <p>
+        Left: the MDT signed on as Medic 12. Right: the dispatch board. Turn on
+        <strong>Simulate dead zone</strong> in the MDT, change status and add notes, make a change on the
+        board, then turn the dead zone off and watch both sides reconcile. Synthetic data only; not for
+        real emergencies.
+      </p>
+    </header>
+    <main class="demo-frames">
+      <iframe title="MDT for Medic 12" src="/?board=demo&amp;unit=M12" class="phone"></iframe>
+      <iframe title="Dispatch board" src="/dispatch?board=demo" class="board"></iframe>
+    </main>
+  </body>
+</html>

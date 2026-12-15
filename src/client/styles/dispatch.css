@@ -1,0 +1,146 @@
+body.dispatch {
+  font-size: 0.9rem;
+}
+
+.dispatch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 3px solid var(--border);
+}
+
+.dispatch-bar h1 {
+  font-size: 1.3rem;
+  margin: 0;
+  margin-right: auto;
+}
+
+.live {
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+}
+
+.live[data-state="down"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.dispatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: 1rem;
+  padding: 1rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.35rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.small {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+select,
+input {
+  min-height: 44px;
+  padding: 0.25rem 0.4rem;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.inline {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.new-incident fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 1rem;
+}
+
+.new-incident label {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+}
+
+.incident-card,
+.conflict-card {
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem;
+  margin-bottom: 0.7rem;
+  background: var(--bg);
+}
+
+.incident-card.closed {
+  border-style: dashed;
+}
+
+.conflict-card {
+  background: var(--alert-bg);
+  color: var(--alert-text);
+}
+
+.conflict-card .tool {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.incident-card h3,
+.conflict-card h3 {
+  font-size: 1rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.mini-timeline {
+  margin: 0.3rem 0 0.6rem;
+  padding-left: 1.1rem;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.scroll-x {
+  overflow-x: auto;
+}
+
+.log td {
+  font-variant-numeric: tabular-nums;
+}
+
+.log tr[data-outcome="conflict"] td,
+.log tr[data-outcome="rejected"] td {
+  font-weight: 700;
+}

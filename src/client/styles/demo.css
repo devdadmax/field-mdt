@@ -1,0 +1,27 @@
+.demo-head {
+  padding: 0.8rem 1rem 0;
+  max-width: 70rem;
+}
+
+.demo-frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.demo-frames iframe {
+  border: 3px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.phone {
+  width: 400px;
+  height: 820px;
+}
+
+.board {
+  flex: 1 1 40rem;
+  height: 820px;
+}

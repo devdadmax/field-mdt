@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Field MDT · Dispatch board</title>
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/dispatch.css" />
+  </head>
+  <body class="dispatch">
+    <header class="dispatch-bar">
+      <h1>Dispatch board <span id="board-name" class="muted"></span></h1>
+      <div id="live" class="live" role="status" aria-live="polite">Connecting…</div>
+      <button id="theme-toggle" class="tool" type="button" aria-pressed="false">Night mode</button>
+      <button id="reset" class="tool" type="button">Reset demo board</button>
+    </header>
+    <main class="dispatch-grid">
+      <section class="panel wide" aria-labelledby="units-heading">
+        <h2 id="units-heading">Units</h2>
+        <div class="scroll-x">
+        <table class="units">
+          <caption class="visually-hidden">Units, their status and assignment</caption>
+          <thead>
+            <tr>
+              <th scope="col">Unit</th>
+              <th scope="col">Status</th>
+              <th scope="col">Call</th>
+              <th scope="col">Assign</th>
+              <th scope="col">Set status</th>
+            </tr>
+          </thead>
+          <tbody id="units"></tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="conflicts-heading">
+        <h2 id="conflicts-heading">Open conflicts</h2>
+        <div id="conflicts"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="incidents-heading">
+        <h2 id="incidents-heading">Calls</h2>
+        <form id="new-incident" class="new-incident">
+          <fieldset>
+            <legend>New call</legend>
+            <label>Nature <input name="nature" required maxlength="80" autocomplete="off" /></label>
+            <label>Address <input name="address" required maxlength="160" autocomplete="off" /></label>
+            <label
+              >Priority
+              <select name="priority">
+                <option value="1">P1</option>
+                <option value="2" selected>P2</option>
+                <option value="3">P3</option>
+              </select>
+            </label>
+            <button class="tool primary" type="submit">Create call</button>
+          </fieldset>
+        </form>
+        <div id="incidents"></div>
+      </section>
+
+      <section class="panel wide" aria-labelledby="log-heading">
+        <h2 id="log-heading">Operation log</h2>
+        <p class="muted">Append-only: every op the board applied, held as a conflict, or rejected. A retried op id is never logged twice.</p>
+        <div class="scroll-x">
+        <table class="log">
+          <thead>
+            <tr>
+              <th scope="col">Seq</th>
+              <th scope="col">Time</th>
+              <th scope="col">Actor</th>
+              <th scope="col">Op</th>
+              <th scope="col">Outcome</th>
+            </tr>
+          </thead>
+          <tbody id="log"></tbody>
+        </table>
+        </div>
+      </section>
+    </main>
+    <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <script type="module" src="./dispatch/main.ts"></script>
+  </body>
+</html>
