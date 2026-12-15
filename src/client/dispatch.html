@@ -13,13 +13,14 @@
     <header class="dispatch-bar">
       <h1>Dispatch board <span id="board-name" class="muted"></span></h1>
       <div id="live" class="live" role="status" aria-live="polite">Connecting…</div>
-      <button id="theme-toggle" class="tool" type="button" aria-pressed="false">Night mode</button>
+      <button id="theme-toggle" class="tool" type="button" aria-pressed="false">Night</button>
       <button id="reset" class="tool" type="button">Reset demo board</button>
     </header>
     <main class="dispatch-grid">
       <section class="panel wide" aria-labelledby="units-heading">
         <h2 id="units-heading">Units</h2>
-        <div class="scroll-x">
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (WCAG 2.1.1) -->
+        <section class="scroll-x" tabindex="0" aria-label="Units table">
         <table class="units">
           <caption class="visually-hidden">Units, their status and assignment</caption>
           <thead>
@@ -33,7 +34,7 @@
           </thead>
           <tbody id="units"></tbody>
         </table>
-        </div>
+        </section>
       </section>
 
       <section class="panel" aria-labelledby="conflicts-heading">
@@ -65,7 +66,8 @@
       <section class="panel wide" aria-labelledby="log-heading">
         <h2 id="log-heading">Operation log</h2>
         <p class="muted">Append-only: every op the board applied, held as a conflict, or rejected. A retried op id is never logged twice.</p>
-        <div class="scroll-x">
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (WCAG 2.1.1) -->
+        <section class="scroll-x" tabindex="0" aria-label="Operation log table">
         <table class="log">
           <thead>
             <tr>
@@ -78,7 +80,7 @@
           </thead>
           <tbody id="log"></tbody>
         </table>
-        </div>
+        </section>
       </section>
     </main>
     <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
