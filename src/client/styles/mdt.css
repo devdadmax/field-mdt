@@ -1,0 +1,341 @@
+/*
+ * Phone first, one column, thumb-reachable. Status buttons are the main
+ * target: at least 88px tall and the full half-width, because they get hit
+ * with gloves in a moving vehicle.
+ */
+body.mdt {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) 0.75rem 0.5rem;
+  background: var(--bg);
+  border-bottom: 3px solid var(--border);
+}
+
+.topbar-unit {
+  display: flex;
+  flex-direction: column;
+  min-width: 8rem;
+}
+
+.app-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.unit-label {
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.topbar-tools {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.conn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.6rem;
+  padding: 0.35rem 0.7rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+.conn-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid currentColor;
+}
+
+/* Shape as well as colour: square = synced, triangle-ish = sending, hollow = no link. */
+.conn[data-state="synced"] .conn-icon {
+  background: currentColor;
+}
+
+.conn[data-state="sending"] .conn-icon {
+  border-radius: 50%;
+  border-top-color: transparent;
+}
+
+.conn[data-state="offline"],
+.conn[data-state="failing"],
+.conn[data-state="deadzone"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.conn-queued {
+  padding: 0.05rem 0.5rem;
+  background: var(--pending-bg);
+  color: var(--pending-text);
+  border: 2px solid currentColor;
+  border-radius: 999px;
+}
+
+.conn-last {
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 0.75rem;
+}
+
+.signon h1 {
+  font-size: 1.5rem;
+}
+
+.unit-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.6rem;
+}
+
+.unit-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.unit-choice .code {
+  font-size: 1.5rem;
+}
+
+.conflict {
+  background: var(--alert-bg);
+  color: var(--alert-text);
+  border: 3px solid var(--alert-text);
+  border-radius: 10px;
+  padding: 0.9rem;
+  margin-bottom: 0.9rem;
+}
+
+.conflict .big {
+  background: var(--bg);
+  color: var(--text);
+  width: 100%;
+  margin-top: 0.4rem;
+}
+
+.choice-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.incident-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.4rem;
+}
+
+.priority {
+  padding: 0.1rem 0.5rem;
+  border-radius: 6px;
+  font-weight: 800;
+  border: 2px solid currentColor;
+}
+
+.priority.p1 {
+  background: var(--alert-bg);
+  color: var(--alert-text);
+}
+
+.nature {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.address {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.status-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 88px;
+  padding: 0.5rem;
+  border: 3px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.status-btn .code {
+  font-size: 1.8rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.status-btn .label {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.status-btn .hint {
+  font-size: 0.85rem;
+  font-weight: 700;
+  min-height: 1.2em;
+}
+
+.status-btn[aria-pressed="true"] {
+  outline: 6px solid var(--text);
+  outline-offset: -9px;
+}
+
+.status-btn[aria-disabled="true"] {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.status-btn.armed {
+  border-width: 6px;
+  border-color: var(--focus);
+}
+
+.status-btn.status-AVL[aria-pressed="true"],
+.status-btn.status-AVL.armed {
+  background: var(--s-AVL-bg);
+  color: var(--s-AVL-text);
+}
+.status-btn.status-ENR[aria-pressed="true"] {
+  background: var(--s-ENR-bg);
+  color: var(--s-ENR-text);
+}
+.status-btn.status-ONS[aria-pressed="true"] {
+  background: var(--s-ONS-bg);
+  color: var(--s-ONS-text);
+}
+.status-btn.status-TRN[aria-pressed="true"] {
+  background: var(--s-TRN-bg);
+  color: var(--s-TRN-text);
+}
+.status-btn.status-HOS[aria-pressed="true"] {
+  background: var(--s-HOS-bg);
+  color: var(--s-HOS-text);
+}
+.status-btn.status-OOS[aria-pressed="true"],
+.status-btn.status-OOS.armed {
+  background: var(--s-OOS-bg);
+  color: var(--s-OOS-text);
+}
+
+.quick-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+}
+
+.chip {
+  min-height: 52px;
+  padding: 0.4rem 0.9rem;
+  border: 2px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-weight: 600;
+}
+
+.note-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.note-form label {
+  font-weight: 700;
+}
+
+.note-form textarea {
+  width: 100%;
+  min-height: 5rem;
+  padding: 0.6rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 1.1rem;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  align-items: baseline;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.entry time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.entry-text {
+  flex: 1 1 12rem;
+}
+
+.entry.pending {
+  background: var(--pending-bg);
+  color: var(--pending-text);
+  padding-inline: 0.4rem;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+  padding: 0.6rem;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 2px solid currentColor;
+  border-radius: 8px;
+}
+
+.mdt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0 1.5rem;
+}
+
+@media (min-width: 40rem) {
+  .status-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

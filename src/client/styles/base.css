@@ -1,0 +1,243 @@
+/*
+ * Two themes, both checked for WCAG AA contrast by the E2E suite.
+ * Day: maximum contrast for direct sunlight. Night: dark surfaces and no
+ * large bright areas, so the cab stays dark.
+ */
+:root,
+[data-theme="day"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f1f1f1;
+  --text: #000000;
+  --muted: #3d3d3d;
+  --border: #000000;
+  --focus: #0040d6;
+  --primary-bg: #0040d6;
+  --primary-text: #ffffff;
+  --warn-bg: #fff1a8;
+  --warn-text: #000000;
+  --alert-bg: #a30015;
+  --alert-text: #ffffff;
+  --pending-bg: #ffe27a;
+  --pending-text: #000000;
+
+  --s-AVL-bg: #0b6b2b;
+  --s-AVL-text: #ffffff;
+  --s-DISP-bg: #9a3a00;
+  --s-DISP-text: #ffffff;
+  --s-ENR-bg: #ffd21f;
+  --s-ENR-text: #000000;
+  --s-ONS-bg: #a30015;
+  --s-ONS-text: #ffffff;
+  --s-TRN-bg: #003f9e;
+  --s-TRN-text: #ffffff;
+  --s-HOS-bg: #5a237d;
+  --s-HOS-text: #ffffff;
+  --s-OOS-bg: #3d3d3d;
+  --s-OOS-text: #ffffff;
+}
+
+[data-theme="night"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #121212;
+  --text: #d6d6d6;
+  --muted: #a3a3a3;
+  --border: #6b6b6b;
+  --focus: #ffb000;
+  --primary-bg: #1f3a6b;
+  --primary-text: #e6e6e6;
+  --warn-bg: #3d3000;
+  --warn-text: #f0e2a0;
+  --alert-bg: #5c0010;
+  --alert-text: #f2d7da;
+  --pending-bg: #4a3b00;
+  --pending-text: #f0e2a0;
+
+  --s-AVL-bg: #0d3b1c;
+  --s-AVL-text: #c9ecd2;
+  --s-DISP-bg: #4a2200;
+  --s-DISP-text: #f5d2b8;
+  --s-ENR-bg: #4a3b00;
+  --s-ENR-text: #f5e39c;
+  --s-ONS-bg: #4d000b;
+  --s-ONS-text: #f5c7cd;
+  --s-TRN-bg: #0b2350;
+  --s-TRN-text: #c8d8f5;
+  --s-HOS-bg: #2c1240;
+  --s-HOS-text: #e1cdf0;
+  --s-OOS-bg: #262626;
+  --s-OOS-text: #d6d6d6;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 112.5%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.4;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  margin: 0 0 0.5rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+}
+
+p {
+  margin: 0 0 0.5rem;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 0.9rem;
+  margin: 0 0 0.9rem;
+}
+
+.tool {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0.4rem 0.9rem;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-weight: 600;
+}
+
+.tool[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.big {
+  min-height: 60px;
+  padding: 0.6rem 1.1rem;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.primary {
+  background: var(--primary-bg);
+  color: var(--primary-text);
+  border-color: var(--primary-bg);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.warning {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  padding: 0.6rem;
+  border-radius: 8px;
+}
+
+.status-chip {
+  display: inline-block;
+  min-width: 3.4rem;
+  text-align: center;
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.status-chip[data-status="AVL"] {
+  background: var(--s-AVL-bg);
+  color: var(--s-AVL-text);
+}
+.status-chip[data-status="DISP"] {
+  background: var(--s-DISP-bg);
+  color: var(--s-DISP-text);
+}
+.status-chip[data-status="ENR"] {
+  background: var(--s-ENR-bg);
+  color: var(--s-ENR-text);
+}
+.status-chip[data-status="ONS"] {
+  background: var(--s-ONS-bg);
+  color: var(--s-ONS-text);
+}
+.status-chip[data-status="TRN"] {
+  background: var(--s-TRN-bg);
+  color: var(--s-TRN-text);
+}
+.status-chip[data-status="HOS"] {
+  background: var(--s-HOS-bg);
+  color: var(--s-HOS-text);
+}
+.status-chip[data-status="OOS"] {
+  background: var(--s-OOS-bg);
+  color: var(--s-OOS-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition: transform 80ms ease-out;
+  }
+  button:active {
+    transform: scale(0.98);
+  }
+}

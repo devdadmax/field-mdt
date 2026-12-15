@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="Offline-first mobile data terminal for responding units." />
+    <title>Field MDT</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/mdt.css" />
+  </head>
+  <body class="mdt">
+    <header class="topbar">
+      <div class="topbar-unit">
+        <span class="app-name">Field MDT</span>
+        <span id="unit-label" class="unit-label"></span>
+      </div>
+      <div id="conn" class="conn" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="topbar-tools">
+        <button id="theme-toggle" class="tool" type="button" aria-pressed="false">Night mode</button>
+        <button id="dead-zone" class="tool" type="button" aria-pressed="false" hidden>
+          Simulate dead zone
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="signon" class="panel signon" aria-labelledby="signon-heading" hidden>
+        <h1 id="signon-heading">Sign on</h1>
+        <p id="signon-help">Choose your unit. Sign-on needs a connection once; after that the MDT works offline.</p>
+        <div id="unit-list" class="unit-list"></div>
+      </section>
+
+      <section id="waiting" class="panel" hidden>
+        <h1>Connecting to the board</h1>
+        <p>Waiting for the first sync. This needs a connection once.</p>
+      </section>
+
+      <div id="mdt" hidden>
+        <h1 class="visually-hidden">Mobile data terminal</h1>
+        <div id="conflicts"></div>
+        <section id="incident" class="panel incident" aria-labelledby="incident-heading"></section>
+
+        <section class="panel" aria-labelledby="status-heading">
+          <h2 id="status-heading">Status</h2>
+          <div id="status-buttons" class="status-grid"></div>
+        </section>
+
+        <section id="notes" class="panel" aria-labelledby="notes-heading">
+          <h2 id="notes-heading">Add a note</h2>
+          <div id="quick-notes" class="quick-notes"></div>
+          <form id="note-form" class="note-form">
+            <label for="note-text">Note text</label>
+            <textarea id="note-text" rows="3" maxlength="1000" autocomplete="off"></textarea>
+            <button type="submit" class="big primary">Add note</button>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="timeline-heading">
+          <h2 id="timeline-heading">Call log</h2>
+          <ol id="timeline" class="timeline"></ol>
+        </section>
+
+        <section id="notices" aria-label="Notices"></section>
+
+        <footer class="mdt-footer">
+          <button id="sign-off" class="tool" type="button">Sign off unit</button>
+          <span id="board-label" class="muted"></span>
+        </footer>
+      </div>
+    </main>
+
+    <div id="announcer" class="visually-hidden" aria-live="assertive" aria-atomic="true"></div>
+    <script type="module" src="./mdt/main.ts"></script>
+  </body>
+</html>
