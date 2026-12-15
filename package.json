@@ -1,0 +1,43 @@
+{
+  "name": "field-mdt",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline-first mobile data terminal (PWA) with a Durable Object board and a documented sync protocol.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@12.28.0",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build && wrangler dev --port 8851 --inspector-port 8852",
+    "preview": "wrangler dev --port 8851 --inspector-port 8852",
+    "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts",
+    "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.sw.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "pnpm test:unit && pnpm test:worker",
+    "test:unit": "vitest run --config vitest.config.ts",
+    "test:worker": "vitest run --config vitest.workers.config.ts",
+    "test:e2e": "playwright test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e"
+  },
+  "dependencies": {
+    "idb": "^8.0.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@biomejs/biome": "^2.6.11",
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@playwright/test": "1.60.0",
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
+    "fast-check": "^4.11.0",
+    "typescript": "^7.0.2",
+    "vite": "~8.4.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}
