@@ -55,6 +55,7 @@ let scheduler: SyncScheduler | null = null;
 let view: MdtView | null = null;
 let armed: { status: FieldStatus; timer: ReturnType<typeof setTimeout> } | null = null;
 let lastOutcome: SyncOutcome | null = null;
+let shownConflicts = '';
 const statusButtons = new Map<FieldStatus, HTMLButtonElement>();
 
 function announce(text: string): void {
@@ -272,7 +273,6 @@ async function refresh(): Promise<void> {
       els.boardLabel.textContent = `Board: ${config.board}`;
       renderConnection(pending.length, deadZone, syncState);
       els.deadZone.setAttribute('aria-pressed', String(deadZone));
-      els.deadZone.textContent = deadZone ? 'Dead zone: ON' : 'Simulate dead zone';
       if (!snapshot || snapshot.unit.id !== config.unitId) {
         els.waiting.hidden = false;
         els.mdt.hidden = true;
@@ -335,6 +335,12 @@ function renderConflicts(conflicts: Conflict[], snapshot: UnitSnapshot): void {
     const ref = snapshot.refs[id];
     return ref ? `${ref.number} (${ref.nature})` : 'another call';
   };
+  const ids = conflicts.map((c) => c.id).join(',');
+  if (ids && ids !== shownConflicts) {
+    // A new conflict may arrive while the crew is scrolled down to the notes.
+    requestAnimationFrame(() => els.conflicts.firstElementChild?.scrollIntoView({ block: 'start' }));
+  }
+  shownConflicts = ids;
   renderIfChanged(els.conflicts, conflicts, () =>
     conflicts.map((c) => {
       const choose = (choice: 'board' | 'unit' | 'ack', text: string) =>

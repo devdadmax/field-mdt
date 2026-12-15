@@ -14,17 +14,17 @@
   </head>
   <body class="mdt">
     <header class="topbar">
-      <div class="topbar-unit">
-        <span class="app-name">Field MDT</span>
-        <span id="unit-label" class="unit-label"></span>
+      <div class="topbar-row">
+        <div class="topbar-unit">
+          <span class="app-name">Field MDT</span>
+          <span id="unit-label" class="unit-label"></span>
+        </div>
+        <div class="topbar-tools">
+          <button id="theme-toggle" class="tool" type="button" aria-pressed="false">Night</button>
+          <button id="dead-zone" class="tool" type="button" aria-pressed="false" hidden>Dead zone</button>
+        </div>
       </div>
       <div id="conn" class="conn" role="status" aria-live="polite" aria-atomic="true"></div>
-      <div class="topbar-tools">
-        <button id="theme-toggle" class="tool" type="button" aria-pressed="false">Night mode</button>
-        <button id="dead-zone" class="tool" type="button" aria-pressed="false" hidden>
-          Simulate dead zone
-        </button>
-      </div>
     </header>
 
     <main id="main">

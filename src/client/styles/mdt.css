@@ -11,13 +11,17 @@ body.mdt {
   position: sticky;
   top: 0;
   z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  padding: calc(0.5rem + env(safe-area-inset-top)) 0.75rem 0.5rem;
+  padding: calc(0.4rem + env(safe-area-inset-top)) 0.75rem 0.5rem;
   background: var(--bg);
   border-bottom: 3px solid var(--border);
+}
+
+.topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
 }
 
 .topbar-unit {
@@ -42,7 +46,6 @@ body.mdt {
 .topbar-tools {
   display: flex;
   gap: 0.5rem;
-  margin-left: auto;
 }
 
 .conn {
@@ -120,6 +123,7 @@ main {
 }
 
 .conflict {
+  scroll-margin-top: 9rem;
   background: var(--alert-bg);
   color: var(--alert-text);
   border: 3px solid var(--alert-text);
