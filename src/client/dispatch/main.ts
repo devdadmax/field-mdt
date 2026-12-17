@@ -359,7 +359,7 @@ els.newIncident.addEventListener('submit', (event) => {
 
 els.reset.addEventListener('click', async () => {
   if (!confirm('Reset this board to the demo data? The operation log is cleared.')) return;
-  await fetch(`${api}/reset`, { method: 'POST' });
+  await fetch(`${api}/reset`, { method: 'POST', headers: { 'content-type': 'application/json' } });
   await Promise.all([loadBoard(), loadLog()]);
 });
 

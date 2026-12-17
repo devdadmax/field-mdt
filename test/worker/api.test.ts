@@ -11,7 +11,7 @@ import type {
   UnitStatus,
 } from '../../src/shared/protocol';
 import type { BoardDO } from '../../src/worker/board';
-import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS } from '../../src/worker/limits';
+import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS, MAX_SOCKETS_PER_BOARD } from '../../src/worker/limits';
 
 const ORIGIN = 'http://mdt.test';
 const AT = '2026-06-01T12:30:00.000Z';
@@ -24,12 +24,23 @@ const newBoard = (): string => `t${Date.now().toString(36)}-${++boards}`;
 let ids = 0;
 const opId = (): string => `w-${++ids}-${crypto.randomUUID().slice(0, 8)}`;
 
-const call = (path: string, init?: RequestInit) => exports.default.fetch(`${ORIGIN}${path}`, init);
+let clients = 0;
+/**
+ * Every request comes from a new client address unless the test names one,
+ * so the per-client rate limits only come into play where a test wants them.
+ */
+const call = (path: string, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', `198.51.100.${++clients}`);
+  return exports.default.fetch(`${ORIGIN}${path}`, { ...init, headers });
+};
 
-const post = (path: string, ops: unknown[], protocol = 1) =>
+const JSON_HEADERS = { 'content-type': 'application/json' };
+
+const post = (path: string, ops: unknown[], protocol = 1, headers: Record<string, string> = {}) =>
   call(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { ...JSON_HEADERS, ...headers },
     body: JSON.stringify({ protocol, ops }),
   });
 
@@ -87,7 +98,7 @@ describe('routing and validation', () => {
   ])('%s %s -> %i', async (path, method, expected) => {
     const res = await call(path, {
       method,
-      ...(method === 'POST' ? { body: JSON.stringify({ protocol: 1, ops: [] }) } : {}),
+      ...(method === 'POST' ? { headers: JSON_HEADERS, body: JSON.stringify({ protocol: 1, ops: [] }) } : {}),
     });
     expect(res.status).toBe(expected);
   });
@@ -105,7 +116,7 @@ describe('routing and validation', () => {
         )
       ).status,
     ).toBe(400);
-    expect((await call(path, { method: 'POST', body: '{nope' })).status).toBe(400);
+    expect((await call(path, { method: 'POST', headers: JSON_HEADERS, body: '{nope' })).status).toBe(400);
     expect((await view(board)).head).toBe(6);
   });
 
@@ -183,7 +194,9 @@ describe('sync protocol over HTTP', () => {
   it('resets a board to the demo seed', async () => {
     const board = newBoard();
     await sync(board, 'M12', [status('M12', 'ENR', 'DISP', CHEST, 6)]);
-    expect((await call(`/api/boards/${board}/reset`, { method: 'POST' })).status).toBe(200);
+    expect((await call(`/api/boards/${board}/reset`, { method: 'POST', headers: JSON_HEADERS })).status).toBe(
+      200,
+    );
     const v = await view(board);
     expect(v.head).toBe(6);
     expect(v.units.find((u) => u.id === 'M12')?.status).toBe('DISP');
@@ -229,6 +242,96 @@ describe('Durable Object storage', () => {
     await evictDurableObject(env.BOARD.getByName(board));
     const again = await sync(board, 'M12', [op]);
     expect(again.results[0]).toMatchObject({ duplicate: true, outcome: 'applied', seq: 7 });
+  });
+});
+
+describe('limits for a public demo', () => {
+  it('answers with data-only security headers', async () => {
+    const res = await call(`/api/boards/${newBoard()}/board`);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('refuses writes that are not JSON or come from another site', async () => {
+    const board = newBoard();
+    const path = `/api/boards/${board}/units/M12/sync`;
+    const form = await call(path, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ protocol: 1, ops: [] }),
+    });
+    expect(form.status).toBe(415);
+    expect((await post(path, [], 1, { origin: 'https://elsewhere.example' })).status).toBe(403);
+    expect((await post(path, [], 1, { origin: ORIGIN })).status).toBe(200);
+    const ws = await call(`/api/boards/${board}/ws`, {
+      headers: { Upgrade: 'websocket', origin: 'https://elsewhere.example' },
+    });
+    expect(ws.status).toBe(403);
+    // Reading a board from another site is harmless and stays allowed.
+    expect(
+      (await call(`/api/boards/${board}/board`, { headers: { origin: 'https://x.example' } })).status,
+    ).toBe(200);
+  });
+
+  it('rate limits requests per client', async () => {
+    const board = newBoard();
+    const me = { 'cf-connecting-ip': '203.0.113.7' };
+    // Windows are aligned to the clock, so a boundary may reset the count once mid-test.
+    let ok = 0;
+    let limited: Response | undefined;
+    for (let i = 0; i < 2 * 120 + 2 && !limited; i++) {
+      const res = await call(`/api/boards/${board}/board`, { headers: me });
+      if (res.status === 429) limited = res;
+      else ok += 1;
+    }
+    expect(limited?.status).toBe(429);
+    expect(limited?.headers.get('retry-after')).toBe('60');
+    expect(await limited?.json()).toEqual({ error: 'rate_limited' });
+    expect(ok).toBeGreaterThanOrEqual(120);
+    // Other clients are unaffected, and so is the health check.
+    expect((await call(`/api/boards/${board}/board`)).status).toBe(200);
+    expect((await call('/api/health', { headers: me })).status).toBe(200);
+  });
+
+  it('rate limits ops per client, weighted by batch size', async () => {
+    const board = newBoard();
+    const me = { 'cf-connecting-ip': '203.0.113.8' };
+    const batch = () =>
+      Array.from({ length: 100 }, () => ({
+        type: 'incident.note',
+        opId: opId(),
+        at: AT,
+        incidentId: CHEST,
+        text: 'x',
+      }));
+    let accepted = 0;
+    let limited = false;
+    for (let i = 0; i < 7 && !limited; i++) {
+      const res = await post(`/api/boards/${board}/dispatch`, batch(), 1, me);
+      if (res.status === 429) limited = true;
+      else accepted += 1;
+    }
+    expect(limited).toBe(true);
+    expect(accepted).toBeGreaterThanOrEqual(3);
+    // Empty pulls are not charged to the op budget.
+    expect((await post(`/api/boards/${board}/units/M12/sync`, [], 1, me)).status).toBe(200);
+  });
+
+  it('caps open sockets per board', async () => {
+    const board = newBoard();
+    const sockets: WebSocket[] = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_BOARD; i++) {
+      const res = await call(`/api/boards/${board}/ws`, { headers: { Upgrade: 'websocket' } });
+      expect(res.status).toBe(101);
+      const ws = res.webSocket;
+      if (!ws) throw new Error('no websocket');
+      ws.accept();
+      sockets.push(ws);
+    }
+    const over = await call(`/api/boards/${board}/ws`, { headers: { Upgrade: 'websocket' } });
+    expect(over.status).toBe(429);
+    for (const ws of sockets) ws.close(1000, 'done');
   });
 });
 

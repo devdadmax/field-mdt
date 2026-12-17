@@ -12,7 +12,7 @@ import {
   unitActor,
 } from '../shared/protocol';
 import { demoRoster, seedDemo } from '../shared/seed';
-import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS } from './limits';
+import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS, MAX_SOCKETS_PER_BOARD } from './limits';
 
 /** Returned instead of a response when the board will not take the request. */
 export interface Refused {
@@ -220,6 +220,12 @@ export class BoardDO extends DurableObject<Env> {
       return new Response('Expected a WebSocket upgrade', { status: 426 });
     }
     const board = request.headers.get('x-board') ?? '';
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS_PER_BOARD) {
+      return Response.json(
+        { error: 'too_many_connections' },
+        { status: 429, headers: { 'retry-after': '60' } },
+      );
+    }
     const { 0: client, 1: server } = new WebSocketPair();
     // Hibernatable: the object can be evicted between board changes while
     // dispatch consoles stay connected.

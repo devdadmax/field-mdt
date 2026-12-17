@@ -6,13 +6,22 @@ export { BoardDO } from './board';
 const BOARD_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MAX_BODY_BYTES = 256 * 1024;
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-  });
+/** API responses are data, never documents: nothing may render, frame or sniff them. */
+const API_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+};
 
-const problem = (status: number, error: string): Response => json({ error }, status);
+const json = (body: unknown, status = 200, extra: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), { status, headers: { ...API_HEADERS, ...extra } });
+
+const problem = (status: number, error: string, extra: Record<string, string> = {}): Response =>
+  json({ error }, status, extra);
+
+const tooMany = (): Response => problem(429, 'rate_limited', { 'retry-after': '60' });
 
 class BadRequest extends Error {}
 
@@ -41,6 +50,17 @@ async function readOps(request: Request): Promise<unknown[]> {
   return ops;
 }
 
+/** Cloudflare sets CF-Connecting-IP on every request that reaches the Worker. */
+const clientKey = (request: Request): string => request.headers.get('cf-connecting-ip') ?? 'unknown';
+
+/** Reads the ops and charges them to the client's op budget. Null means over the limit. */
+async function chargedOps(request: Request, env: Env): Promise<unknown[] | null> {
+  const ops = await readOps(request);
+  if (ops.length === 0) return ops;
+  const { success } = await env.OPS_LIMIT.limit({ key: clientKey(request), delta: ops.length });
+  return success ? ops : null;
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const parts = url.pathname.split('/').filter(Boolean);
@@ -49,11 +69,23 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (parts[1] === 'health' && parts.length === 2) return json({ ok: true, protocol: PROTOCOL_VERSION });
   if (parts[1] !== 'boards' || !parts[2]) return problem(404, 'not_found');
 
+  const method = request.method;
+  const upgrade = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
+  // Pages on other sites may not write to boards or hold sockets open on this one's budget.
+  const origin = request.headers.get('origin');
+  if ((method !== 'GET' || upgrade) && origin !== null && origin !== url.origin) {
+    return problem(403, 'cross_origin');
+  }
+  // A JSON content type forces a CORS preflight for cross-site requests, which this API never grants.
+  if (method === 'POST' && !request.headers.get('content-type')?.startsWith('application/json')) {
+    return problem(415, 'expected_json');
+  }
+  if (!(await env.API_LIMIT.limit({ key: clientKey(request) })).success) return tooMany();
+
   const board = parts[2];
   if (!BOARD_NAME.test(board)) return problem(400, 'invalid_board');
   const stub = env.BOARD.getByName(board);
   const rest = parts.slice(3);
-  const method = request.method;
 
   if (rest[0] === 'board' && rest.length === 1 && method === 'GET') {
     return json(await stub.view(board));
@@ -70,12 +102,16 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (rest[0] === 'units' && rest[1] && rest[2] === 'sync' && rest.length === 3 && method === 'POST') {
     const unitId = rest[1];
     if (!isValidId(unitId)) return problem(400, 'invalid_unit');
-    const result = await stub.sync(board, unitId, await readOps(request));
+    const ops = await chargedOps(request, env);
+    if (!ops) return tooMany();
+    const result = await stub.sync(board, unitId, ops);
     if (!result) return problem(404, 'unknown_unit');
     return 'refused' in result ? problem(409, result.refused) : json(result);
   }
   if (rest[0] === 'dispatch' && rest.length === 1 && method === 'POST') {
-    const result = await stub.dispatch(await readOps(request));
+    const ops = await chargedOps(request, env);
+    if (!ops) return tooMany();
+    const result = await stub.dispatch(ops);
     return 'refused' in result ? problem(409, result.refused) : json(result);
   }
   if (rest[0] === 'ws' && rest.length === 1 && method === 'GET') {

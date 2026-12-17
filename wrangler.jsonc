@@ -13,6 +13,16 @@
     "bindings": [{ "name": "BOARD", "class_name": "BoardDO" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BoardDO"] }],
+  // Per-client limits on the board API, keyed by the client IP. Counted per
+  // Cloudflare location and approximate, which is enough to stop one client
+  // from using up the account's shared daily allowance. namespace_id must be
+  // unique within the Cloudflare account.
+  "ratelimits": [
+    // Requests to /api/boards/*, including WebSocket upgrades.
+    { "name": "API_LIMIT", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } },
+    // Ops submitted (sync and dispatch), weighted by batch size.
+    { "name": "OPS_LIMIT", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } }
+  ],
   "vars": {
     // Lets the demo and the E2E suite re-seed a board. Turn off for anything real.
     "ALLOW_RESET": "true"
