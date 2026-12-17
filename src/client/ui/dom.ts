@@ -85,3 +85,8 @@ export function initTheme(toggle: HTMLButtonElement | null): void {
     apply(next);
   });
 }
+
+/** Marks a page shown inside the side-by-side demo, which hides its own credit footer. */
+export function markFramed(): void {
+  if (window.self !== window.top) document.body.classList.add('framed');
+}

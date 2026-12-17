@@ -256,3 +256,26 @@ a.tool {
 a {
   color: var(--text);
 }
+
+/* Small and out of the way: this is a terminal, not a landing page. */
+.credit {
+  padding: 0.6rem 1rem 1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.credit p {
+  margin: 0 0 0.2rem;
+}
+
+.credit a {
+  display: inline-block;
+  min-height: 24px;
+  padding: 0.15rem 0;
+  color: var(--muted);
+}
+
+/* Inside the side-by-side demo the outer page carries the credit once. */
+.framed .credit {
+  display: none;
+}

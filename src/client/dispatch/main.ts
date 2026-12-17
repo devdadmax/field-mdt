@@ -20,7 +20,7 @@ import {
 import { boardPath, chooseBoard } from '../board';
 import { LiveSocket, socketUrl } from '../live';
 import { newOpId } from '../sync/actions';
-import { byId, clock, h, initTheme, renderIfChanged } from '../ui/dom';
+import { byId, clock, h, initTheme, markFramed, renderIfChanged } from '../ui/dom';
 
 const choice = await chooseBoard();
 const board = choice.board;
@@ -390,6 +390,7 @@ if (choice.own) {
 }
 
 initTheme(byId<HTMLButtonElement>('theme-toggle'));
+markFramed();
 live.start();
 // If the socket cannot connect at all (blocked, or the page opened hidden), still show the board.
 setTimeout(() => {

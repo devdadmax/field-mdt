@@ -3,6 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Try an offline-first mobile data terminal next to its dispatch board: turn on a dead zone, change things on both sides and watch them reconcile. Demo with synthetic data." />
+    <link rel="canonical" href="https://mdt.hardenwallace.dev/demo" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Field MDT" />
+    <meta property="og:title" content="Field MDT: side-by-side demo" />
+    <meta property="og:description" content="Try an offline-first mobile data terminal next to its dispatch board: turn on a dead zone, change things on both sides and watch them reconcile. Demo with synthetic data." />
+    <meta property="og:url" content="https://mdt.hardenwallace.dev/demo" />
+    <meta property="og:image" content="https://mdt.hardenwallace.dev/icons/icon-512.png" />
+    <meta property="og:image:alt" content="Field MDT app icon" />
+    <meta name="twitter:card" content="summary" />
     <title>Field MDT · Side-by-side demo</title>
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles/base.css" />
@@ -25,6 +35,14 @@
       <iframe id="mdt-frame" title="MDT for Medic 12" class="phone"></iframe>
       <iframe id="board-frame" title="Dispatch board" class="board"></iframe>
     </main>
+    <footer class="credit">
+      <p>Demo software with synthetic data. Not for real emergencies.</p>
+      <p>
+        <a href="https://hardenwallace.dev/projects/field-mdt">About this project</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/devdadmax/field-mdt">Source on GitHub</a>
+      </p>
+    </footer>
     <script type="module" src="./demo/main.ts"></script>
   </body>
 </html>

@@ -16,7 +16,7 @@ import { type MdtView, project, type ViewEntry } from '../sync/project';
 import { requestBackgroundSync, SyncScheduler } from '../sync/scheduler';
 import { type Notice, Store, type SyncState } from '../sync/store';
 import type { SyncOutcome } from '../sync/sync';
-import { byId, clock, h, initTheme, renderIfChanged } from '../ui/dom';
+import { byId, clock, h, initTheme, markFramed, renderIfChanged } from '../ui/dom';
 
 const QUICK_NOTES = [
   'Patient contact',
@@ -74,6 +74,7 @@ function announce(text: string): void {
 
 async function main(): Promise<void> {
   initTheme(byId<HTMLButtonElement>('theme-toggle'));
+  markFramed();
   store = await Store.open();
   registerServiceWorker();
   buildStaticControls();
