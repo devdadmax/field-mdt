@@ -1,9 +1,9 @@
 import { MAX_OPS_PER_REQUEST, PROTOCOL_VERSION } from '../shared/protocol';
 import { isValidId } from '../shared/validate';
+import { BOARD_NAME, ownsBoard } from '../shared/visitor';
 
 export { BoardDO } from './board';
 
-const BOARD_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MAX_BODY_BYTES = 256 * 1024;
 
 /** API responses are data, never documents: nothing may render, frame or sniff them. */
@@ -128,6 +128,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (rest[0] === 'reset' && rest.length === 1 && method === 'POST') {
     if (env.ALLOW_RESET !== 'true') return problem(403, 'reset_disabled');
+    // Only a visitor's own board can be reset, by the browser holding its owner secret.
+    if (!(await ownsBoard(board, request.headers.get('x-board-owner')))) return problem(403, 'not_owner');
     await stub.reset();
     return json({ ok: true });
   }

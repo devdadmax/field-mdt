@@ -9,6 +9,7 @@ import {
   STATUS_LABELS,
   type UnitSnapshot,
 } from '../../shared/protocol';
+import { chooseBoard } from '../board';
 import { LiveSocket, socketUrl } from '../live';
 import { noteOp, resolveOp, statusOp } from '../sync/actions';
 import { type MdtView, project, type ViewEntry } from '../sync/project';
@@ -77,14 +78,17 @@ async function main(): Promise<void> {
   registerServiceWorker();
   buildStaticControls();
 
+  const { board } = await chooseBoard();
+  const unit = new URLSearchParams(location.search).get('unit');
   const config = await store.getConfig();
   if (config) {
+    // A link that names a different board or unit (the demo page does) signs on to it,
+    // but only if nothing is queued: queued ops belong to the current unit.
+    const switchTo = unit && (config.board !== board || config.unitId !== unit);
+    if (switchTo && (await store.signOff())) await store.setConfig({ board, unitId: unit });
     await startTerminal();
     return;
   }
-  const params = new URLSearchParams(location.search);
-  const board = params.get('board') ?? 'demo';
-  const unit = params.get('unit');
   if (unit) {
     await store.setConfig({ board, unitId: unit });
     await startTerminal();

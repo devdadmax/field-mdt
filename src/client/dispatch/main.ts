@@ -17,15 +17,18 @@ import {
   type Unit,
   type UnitStatus,
 } from '../../shared/protocol';
+import { boardPath, chooseBoard } from '../board';
 import { LiveSocket, socketUrl } from '../live';
 import { newOpId } from '../sync/actions';
 import { byId, clock, h, initTheme, renderIfChanged } from '../ui/dom';
 
-const board = new URLSearchParams(location.search).get('board') ?? 'demo';
+const choice = await chooseBoard();
+const board = choice.board;
 const api = `/api/boards/${encodeURIComponent(board)}`;
 
 const els = {
   boardName: byId('board-name'),
+  boardLink: byId<HTMLAnchorElement>('board-link'),
   live: byId('live'),
   reset: byId<HTMLButtonElement>('reset'),
   units: byId('units'),
@@ -111,7 +114,7 @@ const live = new LiveSocket({
 
 function render(next: BoardView): void {
   view = next;
-  els.boardName.textContent = `(${next.board})`;
+  els.boardName.textContent = choice.own ? '(your board)' : `(board ${next.board})`;
   renderUnits(next);
   renderConflicts(next);
   renderIncidents(next);
@@ -369,9 +372,22 @@ els.newIncident.addEventListener('submit', (event) => {
 
 els.reset.addEventListener('click', async () => {
   if (!confirm('Reset this board to the demo data? The operation log is cleared.')) return;
-  await fetch(`${api}/reset`, { method: 'POST', headers: { 'content-type': 'application/json' } });
+  await fetch(`${api}/reset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-board-owner': choice.secret ?? '' },
+  });
   if (!live.isLive) await reload();
 });
+
+// Only the browser that owns a board can reset it; anyone else gets a way back to their own.
+els.reset.hidden = !choice.own;
+if (choice.own) {
+  els.boardLink.textContent = 'Share this board';
+  els.boardLink.href = boardPath('/demo', board);
+} else {
+  els.boardLink.textContent = 'Open your own board';
+  els.boardLink.href = '/dispatch';
+}
 
 initTheme(byId<HTMLButtonElement>('theme-toggle'));
 live.start();

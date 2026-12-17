@@ -11,6 +11,7 @@ import type {
   SyncResponse,
   UnitStatus,
 } from '../../src/shared/protocol';
+import { boardForOwner, newOwnerSecret } from '../../src/shared/visitor';
 import type { BoardDO } from '../../src/worker/board';
 import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS, MAX_SOCKETS_PER_BOARD } from '../../src/worker/limits';
 
@@ -192,15 +193,33 @@ describe('sync protocol over HTTP', () => {
     expect((await call(`/api/boards/${board}/log?since=-1`)).status).toBe(400);
   });
 
-  it('resets a board to the demo seed', async () => {
-    const board = newBoard();
+  it("resets a visitor's board for its owner, and nobody else", async () => {
+    const secret = newOwnerSecret();
+    const board = await boardForOwner(secret);
     await sync(board, 'M12', [status('M12', 'ENR', 'DISP', CHEST, 6)]);
-    expect((await call(`/api/boards/${board}/reset`, { method: 'POST', headers: JSON_HEADERS })).status).toBe(
-      200,
-    );
+    const reset = (owner?: string) =>
+      call(`/api/boards/${board}/reset`, {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, ...(owner ? { 'x-board-owner': owner } : {}) },
+      });
+
+    expect((await reset()).status).toBe(403);
+    expect((await reset(newOwnerSecret())).status).toBe(403);
+    expect((await view(board)).head).toBe(7);
+
+    expect((await reset(secret)).status).toBe(200);
     const v = await view(board);
     expect(v.head).toBe(6);
     expect(v.units.find((u) => u.id === 'M12')?.status).toBe('DISP');
+  });
+
+  it('never resets a named, shared board', async () => {
+    const res = await call(`/api/boards/${newBoard()}/reset`, {
+      method: 'POST',
+      headers: { ...JSON_HEADERS, 'x-board-owner': newOwnerSecret() },
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'not_owner' });
   });
 });
 

@@ -17,10 +17,14 @@
         board, then turn the dead zone off and watch both sides reconcile. Synthetic data only; not for
         real emergencies.
       </p>
+      <p id="board-note" class="muted">
+        This board is yours alone. It starts over from the demo data after a day without use.
+      </p>
     </header>
     <main class="demo-frames">
-      <iframe title="MDT for Medic 12" src="/?board=demo&amp;unit=M12" class="phone"></iframe>
-      <iframe title="Dispatch board" src="/dispatch?board=demo" class="board"></iframe>
+      <iframe id="mdt-frame" title="MDT for Medic 12" class="phone"></iframe>
+      <iframe id="board-frame" title="Dispatch board" class="board"></iframe>
     </main>
+    <script type="module" src="./demo/main.ts"></script>
   </body>
 </html>
