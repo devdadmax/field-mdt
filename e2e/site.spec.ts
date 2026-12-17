@@ -10,7 +10,7 @@ test.describe('serving', () => {
       const csp = headers['content-security-policy'] ?? '';
       expect(csp).toContain("default-src 'self'");
       expect(csp).toContain("script-src 'self'");
-      expect(csp).toContain("connect-src 'self' wss://mdt.hardenwallace.dev");
+      expect(csp).toContain("connect-src 'self' https://cloudflareinsights.com wss://mdt.hardenwallace.dev");
       expect(csp).toContain("worker-src 'self'");
       expect(csp).toContain("frame-ancestors 'self'");
       expect(csp).toContain("object-src 'none'");
