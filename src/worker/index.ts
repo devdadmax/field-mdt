@@ -71,10 +71,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     const unitId = rest[1];
     if (!isValidId(unitId)) return problem(400, 'invalid_unit');
     const result = await stub.sync(board, unitId, await readOps(request));
-    return result ? json(result) : problem(404, 'unknown_unit');
+    if (!result) return problem(404, 'unknown_unit');
+    return 'refused' in result ? problem(409, result.refused) : json(result);
   }
   if (rest[0] === 'dispatch' && rest.length === 1 && method === 'POST') {
-    return json(await stub.dispatch(await readOps(request)));
+    const result = await stub.dispatch(await readOps(request));
+    return 'refused' in result ? problem(409, result.refused) : json(result);
   }
   if (rest[0] === 'ws' && rest.length === 1 && method === 'GET') {
     const headers = new Headers(request.headers);

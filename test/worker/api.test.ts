@@ -1,4 +1,4 @@
-import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { replay } from '../../src/shared/engine';
@@ -11,6 +11,7 @@ import type {
   UnitStatus,
 } from '../../src/shared/protocol';
 import type { BoardDO } from '../../src/worker/board';
+import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS } from '../../src/worker/limits';
 
 const ORIGIN = 'http://mdt.test';
 const AT = '2026-06-01T12:30:00.000Z';
@@ -228,6 +229,94 @@ describe('Durable Object storage', () => {
     await evictDurableObject(env.BOARD.getByName(board));
     const again = await sync(board, 'M12', [op]);
     expect(again.results[0]).toMatchObject({ duplicate: true, outcome: 'applied', seq: 7 });
+  });
+});
+
+describe('bounded, disposable boards', () => {
+  const note = (text: string): Op => ({
+    type: 'incident.note',
+    opId: opId(),
+    at: AT,
+    incidentId: CHEST,
+    text,
+  });
+
+  it(`refuses new ops past ${MAX_BOARD_OPS} but still answers retries`, async () => {
+    const board = newBoard();
+    // Fill the board to the cap with maximum-length notes: the worst case for the projection size.
+    const long = 'x'.repeat(1000);
+    let head = 6;
+    let last: Op | undefined;
+    while (head < MAX_BOARD_OPS) {
+      const batch = Array.from({ length: Math.min(100, MAX_BOARD_OPS - head) }, () => note(long));
+      head = (await dispatch(board, batch)).head;
+      last = batch.at(-1);
+    }
+    expect(head).toBe(MAX_BOARD_OPS);
+
+    const full = await post(`/api/boards/${board}/units/M12/sync`, [note('one more')]);
+    expect(full.status).toBe(409);
+    expect(await full.json()).toEqual({ error: 'board_full' });
+    expect((await post(`/api/boards/${board}/dispatch`, [note('one more')])).status).toBe(409);
+
+    // An op the board already has is still acknowledged, so a device can clear its outbox.
+    const retry = await post(`/api/boards/${board}/dispatch`, [last]);
+    expect(retry.status).toBe(200);
+    expect(((await retry.json()) as DispatchResponse).results[0]).toMatchObject({ duplicate: true });
+    // Pulls keep working.
+    expect((await sync(board, 'M12', [])).snapshot.head).toBe(MAX_BOARD_OPS);
+    expect((await view(board)).incidents.find((i) => i.id === CHEST)?.timeline.length).toBeGreaterThan(990);
+  });
+
+  it('schedules idle cleanup on use, without rewriting the alarm on every request', async () => {
+    const board = newBoard();
+    const stub = env.BOARD.getByName(board);
+    const before = Date.now();
+    await view(board);
+    const first = await runInDurableObject(stub, (_i: BoardDO, state) => state.storage.getAlarm());
+    expect(first).toBeGreaterThanOrEqual(before + IDLE_TTL_MS);
+    expect(first).toBeLessThanOrEqual(Date.now() + IDLE_TTL_MS);
+    await sync(board, 'M12', [status('M12', 'ENR', 'DISP', CHEST, 6)]);
+    const second = await runInDurableObject(stub, (_i: BoardDO, state) => state.storage.getAlarm());
+    expect(second).toBe(first);
+    expect((second ?? 0) - Date.now()).toBeGreaterThan(IDLE_TTL_MS - ALARM_SLACK_MS);
+  });
+
+  it('an idle board deletes all of its storage, and comes back freshly seeded', async () => {
+    const board = newBoard();
+    await sync(board, 'M12', [status('M12', 'ENR', 'DISP', CHEST, 6)]);
+    const stub = env.BOARD.getByName(board);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    const after = await runInDurableObject(stub, async (_i: BoardDO, state) => ({
+      tables: state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('log', 'meta')",
+        )
+        .toArray().length,
+      alarm: await state.storage.getAlarm(),
+    }));
+    expect(after).toEqual({ tables: 0, alarm: null });
+
+    // The next visitor gets the demo seed again, with the board name unchanged.
+    const v = await view(board);
+    expect(v.head).toBe(6);
+    expect(v.units.find((u) => u.id === 'M12')?.status).toBe('DISP');
+    expect(await runInDurableObject(stub, (_i: BoardDO, state) => state.storage.getAlarm())).not.toBeNull();
+  });
+
+  it('a board with an open socket is kept', async () => {
+    const board = newBoard();
+    const res = await call(`/api/boards/${board}/ws`, { headers: { Upgrade: 'websocket' } });
+    const ws = res.webSocket;
+    if (!ws) throw new Error('no websocket');
+    ws.accept();
+    await sync(board, 'M12', [status('M12', 'ENR', 'DISP', CHEST, 6)]);
+    const stub = env.BOARD.getByName(board);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect((await view(board)).units.find((u) => u.id === 'M12')?.status).toBe('ENR');
+    expect(await runInDurableObject(stub, (_i: BoardDO, state) => state.storage.getAlarm())).not.toBeNull();
+    ws.close(1000, 'done');
   });
 });
 

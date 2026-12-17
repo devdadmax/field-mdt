@@ -12,6 +12,12 @@ import {
   unitActor,
 } from '../shared/protocol';
 import { demoRoster, seedDemo } from '../shared/seed';
+import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS } from './limits';
+
+/** Returned instead of a response when the board will not take the request. */
+export interface Refused {
+  refused: 'board_full';
+}
 
 interface LogRow extends Record<string, SqlStorageValue> {
   seq: number;
@@ -30,11 +36,17 @@ interface LogRow extends Record<string, SqlStorageValue> {
  * table is the source of truth; the `state` row is a projection of it that
  * is rewritten in the same transaction as each batch, and can be rebuilt
  * with `replay` from the log and the stored roster.
+ *
+ * Boards are disposable: one that sees no requests and has no open sockets
+ * for IDLE_TTL_MS deletes all of its storage, and the next request seeds it
+ * again from the demo roster.
  */
 export class BoardDO extends DurableObject<Env> {
-  private state!: BoardState;
+  private state: BoardState | null = null;
   private readonly sql: SqlStorage;
   private readonly log: OpLog;
+  /** The idle alarm as last scheduled by this instance; null until the first request. */
+  private alarmAt: number | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -61,6 +73,12 @@ export class BoardDO extends DurableObject<Env> {
       },
     };
     ctx.blockConcurrencyWhile(async () => this.load());
+  }
+
+  /** The loaded board, seeding it first if it was never used or was cleaned up. */
+  private board(): BoardState {
+    if (!this.state) this.load();
+    return this.state as BoardState;
   }
 
   private load(): void {
@@ -103,8 +121,10 @@ export class BoardDO extends DurableObject<Env> {
    * Applies a batch atomically. The in-memory state is only swapped in after
    * the SQL transaction commits, so a throw leaves both copies untouched.
    */
-  private apply(actor: Actor, ops: unknown[]): OpResult[] {
-    const draft = structuredClone(this.state);
+  private apply(actor: Actor, ops: unknown[]): OpResult[] | Refused {
+    const fresh = ops.filter((op) => !this.log.find((op as { opId: string }).opId)).length;
+    if (fresh > 0 && this.board().seq + fresh > MAX_BOARD_OPS) return { refused: 'board_full' };
+    const draft = structuredClone(this.board());
     const now = new Date().toISOString();
     const results = this.ctx.storage.transactionSync(() => {
       const out = submit(draft, this.log, actor, ops, now);
@@ -116,25 +136,32 @@ export class BoardDO extends DurableObject<Env> {
     return results;
   }
 
-  async sync(board: string, unitId: string, ops: unknown[]): Promise<SyncResponse | null> {
-    if (!this.state.units[unitId]) return null;
+  async sync(board: string, unitId: string, ops: unknown[]): Promise<SyncResponse | Refused | null> {
+    await this.touch();
+    if (!this.board().units[unitId]) return null;
     const results = ops.length > 0 ? this.apply(unitActor(unitId), ops) : [];
-    const snapshot = unitSnapshot(this.state, board, unitId);
+    if (!Array.isArray(results)) return results;
+    const snapshot = unitSnapshot(this.board(), board, unitId);
     if (!snapshot) return null;
     return { protocol: PROTOCOL_VERSION, results, snapshot };
   }
 
-  async dispatch(ops: unknown[]): Promise<DispatchResponse> {
+  async dispatch(ops: unknown[]): Promise<DispatchResponse | Refused> {
+    await this.touch();
     const results = this.apply('dispatch', ops);
-    return { protocol: PROTOCOL_VERSION, results, head: this.state.seq };
+    if (!Array.isArray(results)) return results;
+    return { protocol: PROTOCOL_VERSION, results, head: this.board().seq };
   }
 
   async view(board: string): Promise<BoardView> {
-    return boardView(this.state, board);
+    await this.touch();
+    return boardView(this.board(), board);
   }
 
   /** Entries after `since`, oldest first; or with no `since`, the newest `limit` entries. */
   async entries(since: number | null, limit: number): Promise<LogEntry[]> {
+    await this.touch();
+    this.board();
     const rows =
       since === null
         ? this.sql.exec<LogRow>('SELECT * FROM log ORDER BY seq DESC LIMIT ?', limit).toArray().reverse()
@@ -151,15 +178,41 @@ export class BoardDO extends DurableObject<Env> {
 
   /** The projection as stored, for tests that check it against a replay of the log. */
   async projection(): Promise<BoardState> {
-    return this.state;
+    return this.board();
   }
 
   async reset(): Promise<void> {
+    await this.touch();
+    this.board();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM log; DELETE FROM meta;');
     });
     this.seed();
     this.broadcast();
+  }
+
+  /**
+   * Pushes the idle alarm out to IDLE_TTL_MS from now. Only writes when the
+   * alarm would move by more than ALARM_SLACK_MS, so a board deletes itself
+   * between IDLE_TTL_MS - ALARM_SLACK_MS and IDLE_TTL_MS after its last use.
+   */
+  private async touch(): Promise<void> {
+    const due = Date.now() + IDLE_TTL_MS;
+    if (this.alarmAt !== null && due - this.alarmAt < ALARM_SLACK_MS) return;
+    this.alarmAt = due;
+    await this.ctx.storage.setAlarm(due);
+  }
+
+  /** Idle cleanup. A board someone still has open is kept for another round. */
+  override async alarm(): Promise<void> {
+    this.alarmAt = null;
+    if (this.ctx.getWebSockets().length > 0) {
+      await this.touch();
+      return;
+    }
+    // Also removes the alarm itself (compatibility date 2026-02-24 or later).
+    await this.ctx.storage.deleteAll();
+    this.state = null;
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -171,7 +224,8 @@ export class BoardDO extends DurableObject<Env> {
     // Hibernatable: the object can be evicted between board changes while
     // dispatch consoles stay connected.
     this.ctx.acceptWebSocket(server, [board]);
-    server.send(JSON.stringify({ type: 'board', view: boardView(this.state, board) }));
+    await this.touch();
+    server.send(JSON.stringify({ type: 'board', view: boardView(this.board(), board) }));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -187,7 +241,7 @@ export class BoardDO extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       const board = this.ctx.getTags(ws)[0] ?? '';
       try {
-        ws.send(JSON.stringify({ type: 'board', view: boardView(this.state, board) }));
+        ws.send(JSON.stringify({ type: 'board', view: boardView(this.board(), board) }));
       } catch {
         // A socket that is already closing is not an error for the writer.
       }
