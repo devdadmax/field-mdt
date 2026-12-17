@@ -13,6 +13,7 @@
     "build": "vite build",
     "dev": "vite build && wrangler dev --port 8851 --inspector-port 8852",
     "preview": "wrangler dev --port 8851 --inspector-port 8852",
+    "deploy": "vite build && wrangler deploy",
     "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts",
     "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.sw.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json",
     "lint": "biome check .",

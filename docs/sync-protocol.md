@@ -30,16 +30,50 @@ All bodies are JSON. `:board` matches `^[a-z0-9][a-z0-9-]{0,39}$`.
 | `POST` | `/api/boards/:board/dispatch`          | `{ protocol: 1, ops: Op[] }`                | `{ protocol, results: OpResult[], head }`                                                            |
 | `GET`  | `/api/boards/:board/board`             |                                             | `BoardView` (units, open and recently closed incidents, open conflicts, head)                        |
 | `GET`  | `/api/boards/:board/log?since=&limit=` |                                             | `{ entries: LogEntry[] }`; with `since`, entries after it, oldest first; without, the newest `limit` |
-| `GET`  | `/api/boards/:board/ws`                | WebSocket upgrade                           | Messages `{ type: "board", view: BoardView }` on connect and after every change                      |
-| `POST` | `/api/boards/:board/reset`             |                                             | Re-seeds the demo board. Only when `ALLOW_RESET` is `"true"`                                         |
+| `GET`  | `/api/boards/:board/units/:unit/ws`    | WebSocket upgrade                           | Messages `{ type: "unit", snapshot: UnitSnapshot }` on connect and after every change                |
+| `GET`  | `/api/boards/:board/ws`                | WebSocket upgrade                           | Messages `{ type: "board", view: BoardView, log: LogEntry[] }` (newest 40 entries), same timing      |
+| `POST` | `/api/boards/:board/reset`             | `{}`, header `x-board-owner: <secret>`      | Re-seeds a visitor's own board. Only when `ALLOW_RESET` is `"true"`; see "Visitor boards" below      |
 
 A sync with an empty `ops` array is a pull: it returns the current snapshot.
-The device does this on a timer while it is open and has coverage.
+The device does this when it starts, after an event (back online, page shown)
+and, only while its live socket is down, on a slow fallback timer.
+
+On either socket a client may send the text `ping`; the board answers `pong`
+without waking up. Anything else a client sends is ignored. A pushed
+`UnitSnapshot` is exactly what an empty sync at that moment would return.
 
 A request is refused as a whole (HTTP 400) only when the envelope is wrong:
 bad JSON, wrong `protocol`, more than 100 ops, or an op without a usable
 `opId`. Any other problem with an op is reported per op as `rejected`, so one
 bad op can never block the rest of a queue.
+
+Other refusals of a whole request, each with a body `{ "error": "<code>" }`.
+None of them consumes or logs any op, so the device keeps them queued and
+retries:
+
+| Status | `error`                | When                                                                                    |
+| ------ | ---------------------- | --------------------------------------------------------------------------------------- |
+| 403    | `cross_origin`         | A write or socket upgrade carries another site's `Origin`                               |
+| 403    | `not_owner`            | Reset without the board owner's secret, or of a board that is not a visitor board       |
+| 409    | `board_full`           | The ops would take the board past its cap (1000 on the public demo); retries still work |
+| 415    | `expected_json`        | A POST without `content-type: application/json`                                         |
+| 429    | `rate_limited`         | The client is over its request or op rate; `retry-after` says when to try again         |
+| 429    | `too_many_connections` | Socket upgrade on a board that already has its maximum of open sockets                  |
+
+## Visitor boards
+
+`:board` can be any valid name, and opening an unused name seeds a new board.
+The reference client picks one per browser: it keeps a random 32-hex-digit
+owner secret and uses `v-` followed by the first 20 hex digits of
+`SHA-256("field-mdt board " + secret)` as its board name
+(`src/shared/visitor.ts`). Reset is only accepted for such a name, and only
+with the secret that produces it in `x-board-owner`. Sharing a board's name
+lets others use it but not reset it.
+
+A board that has had no requests and no open sockets for about a day deletes
+all of its storage; the next request seeds it again, so its `head` starts
+over at the seed's. Devices handle that like a reset: see rule 3 under
+"Device behaviour".
 
 ## Ops
 
@@ -147,18 +181,33 @@ The reference client in `src/client/sync/` does the following:
 2. A sync round sends the outbox in order, in batches of up to 50, and then
    applies the response in one IndexedDB transaction: remove the
    acknowledged ops and store the new snapshot together.
-3. A round runs after each action, when the browser reports it is back
-   online, when the app becomes visible, every 5 seconds while open, and from
-   the service worker on a Background Sync event where the browser supports
-   it. A Web Lock keeps it to one round at a time per device; R1 makes an
-   overlap harmless anyway.
-4. Failures back off exponentially (1 s doubling to 30 s) and reset when the
-   browser reports it is back online.
-5. The "Dead zone" switch stops all sync traffic from the page and the service
-   worker, so the behaviour can be shown on a desk with working Wi-Fi.
+3. While the page is visible and online it keeps the unit socket open. A
+   pushed snapshot is stored only if, in one IndexedDB transaction, the
+   outbox is empty and the stored snapshot's `head` is not higher. With ops
+   queued, the snapshot plus the queued ops could count an op the board has
+   already applied twice, and the next round brings a fresh snapshot anyway.
+   A lower `head` means a reordered message or a board that was reset or
+   cleaned up; either way the device runs a sync round instead, whose reply
+   it always takes.
+4. A round runs after each action, when the browser reports it is back
+   online, when the app becomes visible (unless the socket is up and nothing
+   is queued), when a push could not be taken as is, and from the service
+   worker on a Background Sync event where the browser supports it. There is
+   no fixed polling: only while the socket is down does the device pull on
+   its own, after 20 s and then doubling up to every 160 s, and never while
+   the page is hidden. A Web Lock keeps it to one round at a time per device;
+   R1 makes an overlap harmless anyway.
+5. Failures back off exponentially (1 s doubling to 30 s) and reset when the
+   browser reports it is back online. The socket reconnects with its own
+   backoff (1 s doubling to 60 s), sends `ping` every 30 s, and closes a
+   minute after the page is hidden.
+6. The "Dead zone" switch stops all sync and socket traffic from the page and
+   the service worker, so the behaviour can be shown on a desk with working
+   Wi-Fi.
 
 ## Pointing a device at another board
 
 A different backend only has to implement the unit sync endpoint with the
-same request and response shapes and rules R1 to R7. The device never reads
-anything else. `UnitSnapshot` is the full contract for what the MDT shows.
+same request and response shapes and rules R1 to R7. The unit socket is
+optional: without it the device falls back to pulling, as described above.
+`UnitSnapshot` is the full contract for what the MDT shows.
