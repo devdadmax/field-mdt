@@ -4,6 +4,8 @@ import {
   type Actor,
   type BoardView,
   type DispatchResponse,
+  LIVE_LOG_ENTRIES,
+  type LiveMessage,
   type LogEntry,
   type OpResult,
   type Outcome,
@@ -13,6 +15,13 @@ import {
 } from '../shared/protocol';
 import { demoRoster, seedDemo } from '../shared/seed';
 import { ALARM_SLACK_MS, IDLE_TTL_MS, MAX_BOARD_OPS, MAX_SOCKETS_PER_BOARD } from './limits';
+
+/** Stored on each hibernatable socket, so it survives the object being evicted. */
+interface SocketAttachment {
+  board: string;
+  /** The MDT's unit, or null for a dispatch console. */
+  unitId: string | null;
+}
 
 /** Returned instead of a response when the board will not take the request. */
 export interface Refused {
@@ -72,6 +81,8 @@ export class BoardDO extends DurableObject<Env> {
         );
       },
     };
+    // Keepalive pings are answered without waking a hibernated object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => this.load());
   }
 
@@ -215,11 +226,21 @@ export class BoardDO extends DurableObject<Env> {
     this.state = null;
   }
 
+  /**
+   * WebSocket upgrade, already routed and checked by the Worker. `x-unit`
+   * makes it an MDT socket that receives that unit's snapshot; without it,
+   * a dispatch console that receives the whole board.
+   */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket upgrade', { status: 426 });
     }
     const board = request.headers.get('x-board') ?? '';
+    const unitId = request.headers.get('x-unit');
+    await this.touch();
+    if (unitId !== null && !this.board().units[unitId]) {
+      return Response.json({ error: 'unknown_unit' }, { status: 404 });
+    }
     if (this.ctx.getWebSockets().length >= MAX_SOCKETS_PER_BOARD) {
       return Response.json(
         { error: 'too_many_connections' },
@@ -227,15 +248,17 @@ export class BoardDO extends DurableObject<Env> {
       );
     }
     const { 0: client, 1: server } = new WebSocketPair();
+    const attachment: SocketAttachment = { board, unitId };
     // Hibernatable: the object can be evicted between board changes while
-    // dispatch consoles stay connected.
-    this.ctx.acceptWebSocket(server, [board]);
-    await this.touch();
-    server.send(JSON.stringify({ type: 'board', view: boardView(this.board(), board) }));
+    // MDTs and dispatch consoles stay connected.
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(attachment);
+    server.send(JSON.stringify(this.message(attachment, () => this.recentLog())));
     return new Response(null, { status: 101, webSocket: client });
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // Normally answered by the auto-response without waking the object.
     if (message === 'ping') ws.send('pong');
   }
 
@@ -243,11 +266,35 @@ export class BoardDO extends DurableObject<Env> {
     ws.close(code === 1005 ? 1000 : code, 'closing');
   }
 
+  private message(to: SocketAttachment, log: () => LogEntry[]): LiveMessage {
+    const state = this.board();
+    if (to.unitId !== null) {
+      const snapshot = unitSnapshot(state, to.board, to.unitId);
+      if (snapshot) return { type: 'unit', snapshot };
+    }
+    return { type: 'board', view: boardView(state, to.board), log: log() };
+  }
+
+  private recentLog(): LogEntry[] {
+    return this.sql
+      .exec<LogRow>('SELECT * FROM log ORDER BY seq DESC LIMIT ?', LIVE_LOG_ENTRIES)
+      .toArray()
+      .reverse()
+      .map(toEntry);
+  }
+
+  /** Pushes the new state to every socket: outgoing messages cost nothing, polling would. */
   private broadcast(): void {
+    let log: LogEntry[] | null = null;
+    const sharedLog = (): LogEntry[] => {
+      log ??= this.recentLog();
+      return log;
+    };
     for (const ws of this.ctx.getWebSockets()) {
-      const board = this.ctx.getTags(ws)[0] ?? '';
+      const to = ws.deserializeAttachment() as SocketAttachment | null;
+      if (!to) continue;
       try {
-        ws.send(JSON.stringify({ type: 'board', view: boardView(this.board(), board) }));
+        ws.send(JSON.stringify(this.message(to, sharedLog)));
       } catch {
         // A socket that is already closing is not an error for the writer.
       }

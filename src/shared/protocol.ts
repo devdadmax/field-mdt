@@ -224,3 +224,15 @@ export interface BoardView {
   incidents: Incident[];
   conflicts: Conflict[];
 }
+
+/** How many of the newest log entries a dispatch console receives with each board message. */
+export const LIVE_LOG_ENTRIES = 40;
+
+/**
+ * Messages a board pushes over its WebSockets: on connect and after every
+ * change. An MDT's socket gets its unit snapshot; a dispatch console gets
+ * the whole board and the newest log entries. Clients may send the text
+ * `ping` as a keepalive; the board answers `pong`.
+ */
+export type LiveMessage =
+  { type: 'unit'; snapshot: UnitSnapshot } | { type: 'board'; view: BoardView; log: LogEntry[] };

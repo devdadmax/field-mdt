@@ -114,9 +114,16 @@ async function route(request: Request, env: Env): Promise<Response> {
     const result = await stub.dispatch(ops);
     return 'refused' in result ? problem(409, result.refused) : json(result);
   }
-  if (rest[0] === 'ws' && rest.length === 1 && method === 'GET') {
+  // Dispatch console socket: /ws. MDT socket: /units/:unit/ws.
+  const unitSocket = rest[0] === 'units' && rest[1] && rest[2] === 'ws' && rest.length === 3;
+  if (((rest[0] === 'ws' && rest.length === 1) || unitSocket) && method === 'GET') {
     const headers = new Headers(request.headers);
     headers.set('x-board', board);
+    headers.delete('x-unit');
+    if (unitSocket) {
+      if (!isValidId(rest[1])) return problem(400, 'invalid_unit');
+      headers.set('x-unit', rest[1] as string);
+    }
     return stub.fetch(new Request(request.url, { headers }));
   }
   if (rest[0] === 'reset' && rest.length === 1 && method === 'POST') {

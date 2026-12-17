@@ -5,6 +5,7 @@ import { replay } from '../../src/shared/engine';
 import type {
   BoardView,
   DispatchResponse,
+  LiveMessage,
   LogEntry,
   Op,
   SyncResponse,
@@ -423,34 +424,96 @@ describe('bounded, disposable boards', () => {
   });
 });
 
-describe('live board over WebSocket', () => {
-  it('sends the board on connect and broadcasts each change', async () => {
-    const board = newBoard();
-    const res = await call(`/api/boards/${board}/ws`, { headers: { Upgrade: 'websocket' } });
-    expect(res.status).toBe(101);
-    const ws = res.webSocket;
-    if (!ws) throw new Error('no websocket');
-    const messages: { type: string; view: BoardView }[] = [];
-    const next = (count: number) =>
-      new Promise<void>((resolveWait) => {
-        const check = () => (messages.length >= count ? resolveWait() : setTimeout(check, 5));
-        check();
-      });
-    ws.addEventListener('message', (e) => {
-      messages.push(JSON.parse(e.data as string));
+/** Opens a socket through the Worker and collects what the board pushes. */
+async function openSocket(path: string) {
+  const res = await call(path, { headers: { Upgrade: 'websocket' } });
+  expect(res.status).toBe(101);
+  const ws = res.webSocket;
+  if (!ws) throw new Error('no websocket');
+  const messages: LiveMessage[] = [];
+  const raw: string[] = [];
+  ws.addEventListener('message', (e) => {
+    const data = e.data as string;
+    raw.push(data);
+    if (data !== 'pong') messages.push(JSON.parse(data));
+  });
+  ws.accept();
+  const next = (count: number) =>
+    new Promise<void>((resolveWait, reject) => {
+      const deadline = Date.now() + 2000;
+      const check = () => {
+        if (messages.length >= count) resolveWait();
+        else if (Date.now() > deadline) reject(new Error(`only ${messages.length} of ${count} messages`));
+        else setTimeout(check, 5);
+      };
+      check();
     });
-    ws.accept();
+  return { ws, messages, raw, next };
+}
+
+describe('live board over WebSocket', () => {
+  it('sends a dispatch console the board and log on connect, and after each change', async () => {
+    const board = newBoard();
+    const { ws, messages, next } = await openSocket(`/api/boards/${board}/ws`);
     await next(1);
-    expect(messages[0]?.view.head).toBe(6);
+    const first = messages[0];
+    if (first?.type !== 'board') throw new Error('expected a board message');
+    expect(first.view.head).toBe(6);
+    expect(first.log.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
 
     await sync(board, 'M12', [status('M12', 'ENR', 'DISP', CHEST, 6)]);
     await next(2);
-    expect(messages[1]?.view.units.find((u) => u.id === 'M12')?.status).toBe('ENR');
+    const second = messages[1];
+    if (second?.type !== 'board') throw new Error('expected a board message');
+    expect(second.view.units.find((u) => u.id === 'M12')?.status).toBe('ENR');
+    expect(second.log.at(-1)).toMatchObject({ seq: 7, actor: 'unit:M12', outcome: 'applied' });
     ws.close(1000, 'done');
   });
 
-  it('rejects a non-upgrade request', async () => {
-    const res = await call(`/api/boards/${newBoard()}/ws`);
-    expect(res.status).toBe(426);
+  it('pushes an MDT its own snapshot, so a new assignment arrives without polling', async () => {
+    const board = newBoard();
+    const { ws, messages, next } = await openSocket(`/api/boards/${board}/units/L3/ws`);
+    await next(1);
+    expect(messages[0]).toMatchObject({ type: 'unit', snapshot: { board, head: 6, incident: null } });
+
+    await dispatch(board, [{ type: 'unit.assign', opId: opId(), at: AT, unitId: 'L3', incidentId: MVC }]);
+    await next(2);
+    const pushed = messages[1];
+    if (pushed?.type !== 'unit') throw new Error('expected a unit message');
+    expect(pushed.snapshot.head).toBe(7);
+    expect(pushed.snapshot.unit).toMatchObject({ id: 'L3', status: 'DISP', incidentId: MVC });
+    expect(pushed.snapshot.incident?.number).toBe('INC-0002');
+    // The push is exactly what a pull would have returned.
+    expect(pushed.snapshot).toEqual((await sync(board, 'L3', [])).snapshot);
+    ws.close(1000, 'done');
+  });
+
+  it('keeps pushing to sockets after the object is evicted', async () => {
+    const board = newBoard();
+    const mdt = await openSocket(`/api/boards/${board}/units/M12/ws`);
+    const console_ = await openSocket(`/api/boards/${board}/ws`);
+    await Promise.all([mdt.next(1), console_.next(1)]);
+    await evictDurableObject(env.BOARD.getByName(board));
+    await dispatch(board, [{ type: 'unit.assign', opId: opId(), at: AT, unitId: 'M12', incidentId: MVC }]);
+    await Promise.all([mdt.next(2), console_.next(2)]);
+    expect(mdt.messages[1]).toMatchObject({ type: 'unit', snapshot: { unit: { incidentId: MVC } } });
+    expect(console_.messages[1]).toMatchObject({ type: 'board', view: { head: 7 } });
+    mdt.ws.close(1000, 'done');
+    console_.ws.close(1000, 'done');
+  });
+
+  it('answers keepalive pings', async () => {
+    const { ws, raw, next } = await openSocket(`/api/boards/${newBoard()}/units/M12/ws`);
+    await next(1);
+    ws.send('ping');
+    await expect.poll(() => raw.includes('pong'), { timeout: 2000 }).toBe(true);
+    ws.close(1000, 'done');
+  });
+
+  it('refuses sockets for unknown units and plain requests', async () => {
+    const board = newBoard();
+    const unknown = await call(`/api/boards/${board}/units/NOPE/ws`, { headers: { Upgrade: 'websocket' } });
+    expect(unknown.status).toBe(404);
+    expect((await call(`/api/boards/${board}/ws`)).status).toBe(426);
   });
 });
