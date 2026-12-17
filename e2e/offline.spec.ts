@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { boardName, boardView, CHEST, dispatch, MVC, openMdt, statusButton, unitOnBoard } from './helpers';
 
 test.describe('offline-first MDT', () => {
