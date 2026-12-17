@@ -132,3 +132,42 @@ describe('outbox', () => {
     expect(await store.getConfig()).toBeNull();
   });
 });
+
+describe('snapshots pushed over the live socket', () => {
+  it('takes a pushed assignment when nothing is queued', async () => {
+    board.dispatch(assign('M12', MVC));
+    expect(await store.receiveSnapshot(board.snapshot('M12'))).toBe('applied');
+    expect((await currentView()).incident?.id).toBe(MVC);
+  });
+
+  it('holds a push back while ops are queued, so an op is never counted twice', async () => {
+    await store.enqueue(noteOp(CHEST, 'in flight'));
+    // The board applied the batch and pushed, but the sync reply has not arrived yet.
+    board.send('unit:M12', ...(await store.pending()));
+    const before = await store.getSnapshot();
+    expect(await store.receiveSnapshot(board.snapshot('M12'))).toBe('pending');
+    expect(await store.getSnapshot()).toEqual(before);
+    const notes = (await currentView()).timeline.filter((e) => e.text === 'in flight');
+    expect(notes).toHaveLength(1);
+  });
+
+  it('ignores a push older than what it has, and one for another unit or board', async () => {
+    const old = board.snapshot('M12');
+    board.dispatch(assign('M12', MVC));
+    await syncNow({ store, fetch: board.fetch });
+    expect(await store.receiveSnapshot(old)).toBe('stale');
+    expect((await currentView()).incident?.id).toBe(MVC);
+    expect(await store.receiveSnapshot(board.snapshot('M15'))).toBe('other');
+    expect(await store.receiveSnapshot({ ...board.snapshot('M12'), board: 'elsewhere' })).toBe('other');
+    expect((await store.getSnapshot())?.unit.id).toBe('M12');
+  });
+});
+
+describe('sync errors', () => {
+  it('reports the board error code when there is one', async () => {
+    await store.enqueue(noteOp(CHEST, 'queued'));
+    const full = vi.fn(async () => Response.json({ error: 'board_full' }, { status: 409 }));
+    expect(await syncNow({ store, fetch: full })).toEqual({ kind: 'failed', error: 'board_full' });
+    expect(await store.pendingCount()).toBe(1);
+  });
+});

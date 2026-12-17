@@ -8,6 +8,7 @@ import {
   type Conflict,
   type DispatchResponse,
   type Incident,
+  type LiveMessage,
   type LogEntry,
   type Op,
   PROTOCOL_VERSION,
@@ -16,6 +17,7 @@ import {
   type Unit,
   type UnitStatus,
 } from '../../shared/protocol';
+import { LiveSocket, socketUrl } from '../live';
 import { newOpId } from '../sync/actions';
 import { byId, clock, h, initTheme, renderIfChanged } from '../ui/dom';
 
@@ -41,6 +43,11 @@ const announce = (text: string): void => {
   els.announcer.textContent = text;
 };
 
+const DISPATCH_ERRORS: Record<string, string> = {
+  board_full: 'this demo board is full; reset it to keep going',
+  rate_limited: 'too many requests, try again in a minute',
+};
+
 async function send(op: Op): Promise<void> {
   try {
     const res = await fetch(`${api}/dispatch`, {
@@ -48,13 +55,21 @@ async function send(op: Op): Promise<void> {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ protocol: PROTOCOL_VERSION, ops: [op] }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(DISPATCH_ERRORS[error ?? ''] ?? `HTTP ${res.status}`);
+    }
     const body = (await res.json()) as DispatchResponse;
     const result = body.results[0];
     announce(result?.outcome === 'applied' ? 'Done.' : `Not applied: ${result?.reason ?? 'unknown reason'}.`);
   } catch (err) {
     announce(`Could not reach the board: ${err instanceof Error ? err.message : String(err)}`);
   }
+  // While the socket is up the board pushes the change; otherwise fetch it.
+  if (!live.isLive) await reload();
+}
+
+async function reload(): Promise<void> {
   await Promise.all([loadBoard(), loadLog()]);
 }
 
@@ -78,26 +93,21 @@ async function loadLog(): Promise<void> {
   }
 }
 
-function connect(): void {
-  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(`${scheme}://${location.host}${api}/ws`);
-  ws.addEventListener('open', () => {
-    els.live.textContent = 'Live';
-    els.live.dataset.state = 'live';
-  });
-  ws.addEventListener('message', (event: MessageEvent<string>) => {
-    const message = JSON.parse(event.data) as { type: string; view?: BoardView };
-    if (message.type === 'board' && message.view) {
-      render(message.view);
-      void loadLog();
-    }
-  });
-  ws.addEventListener('close', () => {
-    els.live.textContent = 'Reconnecting…';
-    els.live.dataset.state = 'down';
-    setTimeout(connect, 2000);
-  });
-}
+const live = new LiveSocket({
+  url: () => socketUrl(`${api}/ws`),
+  onMessage: (data) => {
+    const message = JSON.parse(data) as LiveMessage;
+    if (message.type !== 'board') return;
+    render(message.view);
+    renderLog(message.log);
+  },
+  onChange: (isLive) => {
+    els.live.textContent = isLive ? 'Live' : 'Reconnecting…';
+    els.live.dataset.state = isLive ? 'live' : 'down';
+    // The socket sends the board on connect; without it, fetch once so the page is not empty.
+    if (!isLive && !view) void reload();
+  },
+});
 
 function render(next: BoardView): void {
   view = next;
@@ -360,10 +370,12 @@ els.newIncident.addEventListener('submit', (event) => {
 els.reset.addEventListener('click', async () => {
   if (!confirm('Reset this board to the demo data? The operation log is cleared.')) return;
   await fetch(`${api}/reset`, { method: 'POST', headers: { 'content-type': 'application/json' } });
-  await Promise.all([loadBoard(), loadLog()]);
+  if (!live.isLive) await reload();
 });
 
 initTheme(byId<HTMLButtonElement>('theme-toggle'));
-connect();
-void loadBoard();
-void loadLog();
+live.start();
+// If the socket cannot connect at all (blocked, or the page opened hidden), still show the board.
+setTimeout(() => {
+  if (!view) void reload();
+}, 3000);

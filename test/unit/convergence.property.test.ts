@@ -2,8 +2,10 @@
  * Randomised offline/online histories. Several MDTs (running the real client
  * sync code against an in-memory IndexedDB) and a dispatcher act in random
  * order while devices drop in and out of coverage and replies get lost.
- * Afterwards everyone reconnects, and the test checks that both sides agree
- * and nothing was lost or applied twice.
+ * The board also pushes snapshots over each device's live socket, and those
+ * arrive late and out of step with the sync replies. Afterwards everyone
+ * reconnects, and the test checks that both sides agree and nothing was lost
+ * or applied twice.
  */
 import fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -18,6 +20,7 @@ import {
   type Op,
   type ResolveChoice,
   UNIT_STATUSES,
+  type UnitSnapshot,
 } from '../../src/shared/protocol';
 import { demoRoster } from '../../src/shared/seed';
 import { MemoryBoard, SEED_TIME, uniqueName } from './helpers/memory-board';
@@ -30,6 +33,7 @@ type Command =
   | { kind: 'status'; device: number; status: (typeof FIELD_STATUSES)[number] }
   | { kind: 'note'; device: number }
   | { kind: 'sync'; device: number; loseReply: boolean }
+  | { kind: 'deliver'; device: number }
   | { kind: 'resolve'; device: number; choice: ResolveChoice }
   | { kind: 'assign'; unit: number; incident: number | null }
   | { kind: 'boardStatus'; unit: number; status: (typeof UNIT_STATUSES)[number] }
@@ -49,6 +53,8 @@ const command: fc.Arbitrary<Command> = fc.oneof(
     weight: 5,
   },
   { arbitrary: fc.record({ kind: fc.constant('note' as const), device }), weight: 3 },
+  // The board pushes after every change (see below); this delivers the oldest push still on the wire.
+  { arbitrary: fc.record({ kind: fc.constant('deliver' as const), device }), weight: 4 },
   {
     arbitrary: fc.record({ kind: fc.constant('sync' as const), device, loseReply: fc.boolean() }),
     weight: 4,
@@ -93,6 +99,8 @@ interface Device {
   store: Store;
   online: boolean;
   ops: Op[];
+  /** Pushed snapshots still on the wire, oldest first. */
+  socket: UnitSnapshot[];
 }
 
 const openStores: Store[] = [];
@@ -122,7 +130,7 @@ async function run(commands: Command[]): Promise<void> {
     const store = await Store.open(uniqueName(`prop-${unitId}`));
     openStores.push(store);
     await store.setConfig({ board: 'prop', unitId });
-    const d: Device = { unitId, store, online: true, ops: [] };
+    const d: Device = { unitId, store, online: true, ops: [], socket: [] };
     await syncNow({ store, fetch: board.fetch });
     devices.push(d);
   }
@@ -131,11 +139,29 @@ async function run(commands: Command[]): Promise<void> {
   const now = () => board.now();
   const incidents = () => Object.keys(board.state.incidents).sort();
 
+  let pushedHead = board.state.seq;
   for (const cmd of commands) {
+    // Like the Durable Object, the board pushes every change to every connected device.
+    if (board.state.seq !== pushedHead) {
+      pushedHead = board.state.seq;
+      for (const d of devices) if (d.online) d.socket.push(board.snapshot(d.unitId));
+    }
     switch (cmd.kind) {
       case 'toggle': {
         const d = devices[cmd.device] as Device;
         d.online = !d.online;
+        // Losing coverage drops the socket and whatever was still on it.
+        if (!d.online) d.socket = [];
+        break;
+      }
+      case 'deliver': {
+        const d = devices[cmd.device] as Device;
+        const snapshot = d.socket.shift();
+        if (!snapshot) break;
+        await d.store.receiveSnapshot(snapshot);
+        // Whatever the push did, the crew never sees one of its notes twice.
+        const texts = (await viewOf(d)).timeline.map((e) => e.text).filter((t) => t.startsWith('note-'));
+        expect(new Set(texts).size).toBe(texts.length);
         break;
       }
       case 'status': {
@@ -247,6 +273,12 @@ async function run(commands: Command[]): Promise<void> {
         kind: 'synced',
       });
     }
+  }
+
+  // Pushes still on the wire arrive after the final sync. None of them is newer
+  // than what the device now has, so none may change what it shows.
+  for (const d of devices) {
+    for (const snapshot of d.socket) await d.store.receiveSnapshot(snapshot);
   }
 
   // 1. Every outbox drained, and every device shows exactly what the board has.

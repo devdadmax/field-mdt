@@ -60,7 +60,7 @@ async function syncRound(deps: SyncDeps): Promise<SyncOutcome> {
         body: JSON.stringify({ protocol: PROTOCOL_VERSION, ops }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error(await errorOf(response));
       const body = (await response.json()) as SyncResponse;
       await store.acknowledge(body.results, body.snapshot, noticesFor(body.results, ops, attemptAt));
       sent += ops.length;
@@ -74,6 +74,17 @@ async function syncRound(deps: SyncDeps): Promise<SyncOutcome> {
 
   await store.setSyncState({ lastAttemptAt: attemptAt, lastSuccessAt: now(), lastError: null });
   return { kind: 'synced', sent };
+}
+
+/** The board's machine-readable error (`board_full`, `rate_limited`, ...), or the HTTP status. */
+async function errorOf(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    if (typeof body.error === 'string' && /^[a-z_]{1,40}$/.test(body.error)) return body.error;
+  } catch {
+    // Not JSON: a proxy or platform error page.
+  }
+  return `HTTP ${response.status}`;
 }
 
 const REASONS: Record<string, string> = {

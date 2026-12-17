@@ -179,13 +179,25 @@ test.describe('offline-first MDT', () => {
     await expect(statusButton(page, 'En route')).toHaveAttribute('aria-disabled', 'true');
   });
 
-  test('a new assignment from dispatch reaches the MDT', async ({ page, request }, info) => {
+  test('a new assignment is pushed to the MDT: no polling while the socket is up', async ({
+    page,
+    request,
+  }, info) => {
     const board = boardName(info);
     await openMdt(page, board, 'L3');
     await expect(page.getByRole('heading', { name: 'No assigned call' })).toBeVisible();
 
+    const apiCalls: string[] = [];
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname.startsWith('/api/')) apiCalls.push(r.url());
+    });
+    // Longer than the fallback poll interval: an idle MDT with a live socket makes no requests.
+    await page.waitForTimeout(25_000);
+    expect(apiCalls).toEqual([]);
+
     await dispatch(request, board, { type: 'unit.assign', unitId: 'L3', incidentId: MVC });
-    await expect(page.getByTestId('incident-number')).toHaveText('INC-0002', { timeout: 15_000 });
+    await expect(page.getByTestId('incident-number')).toHaveText('INC-0002');
     await expect(page.getByTestId('incident-address')).toHaveText('County Rd 9 at Mill Creek Rd');
+    expect(apiCalls).toEqual([]);
   });
 });

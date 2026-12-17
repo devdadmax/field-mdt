@@ -23,6 +23,13 @@ export interface Notice {
   text: string;
 }
 
+/**
+ * What happened to a pushed snapshot: stored; held back because ops are
+ * queued; older than the stored one (a reordered message, or the board was
+ * reset); or for a different board or unit than this device is signed on to.
+ */
+export type PushResult = 'applied' | 'pending' | 'stale' | 'other';
+
 export interface SyncState {
   lastAttemptAt: string | null;
   lastSuccessAt: string | null;
@@ -90,6 +97,36 @@ export class Store {
       await meta.put([...notices, ...existing].slice(0, MAX_NOTICES), 'notices');
     }
     await tx.done;
+  }
+
+  /**
+   * Takes a snapshot the board pushed over the live socket. It is stored
+   * only when it cannot hide anything: the outbox is empty (otherwise the
+   * snapshot plus pending ops could count an op the board already applied
+   * twice; the next sync round brings a snapshot anyway) and it is not older
+   * than the one already stored. Checked and written in one transaction, so
+   * a tap or a sync round cannot slip in between.
+   */
+  async receiveSnapshot(snapshot: UnitSnapshot): Promise<PushResult> {
+    const tx = this.db.transaction(['outbox', 'meta'], 'readwrite');
+    const meta = tx.objectStore('meta');
+    const config = (await meta.get('config')) as DeviceConfig | undefined;
+    let result: PushResult;
+    if (config?.board !== snapshot.board || config.unitId !== snapshot.unit.id) {
+      result = 'other';
+    } else if ((await tx.objectStore('outbox').count()) > 0) {
+      result = 'pending';
+    } else {
+      const current = (await meta.get('snapshot')) as UnitSnapshot | undefined;
+      if (current && current.head > snapshot.head) {
+        result = 'stale';
+      } else {
+        await meta.put(snapshot, 'snapshot');
+        result = 'applied';
+      }
+    }
+    await tx.done;
+    return result;
   }
 
   async getConfig(): Promise<DeviceConfig | null> {

@@ -4,10 +4,12 @@ import {
   FIELD_STATUSES,
   type FieldStatus,
   INCIDENT_STATUSES,
+  type LiveMessage,
   type Op,
   STATUS_LABELS,
   type UnitSnapshot,
 } from '../../shared/protocol';
+import { LiveSocket, socketUrl } from '../live';
 import { noteOp, resolveOp, statusOp } from '../sync/actions';
 import { type MdtView, project, type ViewEntry } from '../sync/project';
 import { requestBackgroundSync, SyncScheduler } from '../sync/scheduler';
@@ -52,6 +54,9 @@ const els = {
 
 let store: Store;
 let scheduler: SyncScheduler | null = null;
+let live: LiveSocket | null = null;
+/** Board and unit this terminal is signed on to, for the live socket URL. */
+let signedOn: { board: string; unitId: string } | null = null;
 let view: MdtView | null = null;
 let armed: { status: FieldStatus; timer: ReturnType<typeof setTimeout> } | null = null;
 let lastOutcome: SyncOutcome | null = null;
@@ -74,7 +79,7 @@ async function main(): Promise<void> {
 
   const config = await store.getConfig();
   if (config) {
-    startTerminal();
+    await startTerminal();
     return;
   }
   const params = new URLSearchParams(location.search);
@@ -82,7 +87,7 @@ async function main(): Promise<void> {
   const unit = params.get('unit');
   if (unit) {
     await store.setConfig({ board, unitId: unit });
-    startTerminal();
+    await startTerminal();
     return;
   }
   await showSignOn(board);
@@ -125,7 +130,7 @@ async function showSignOn(board: string): Promise<void> {
           onclick: async () => {
             await store.setConfig({ board, unitId: u.id });
             els.signon.hidden = true;
-            startTerminal();
+            await startTerminal();
           },
         },
         h('span', { class: 'code' }, u.id),
@@ -135,20 +140,58 @@ async function showSignOn(board: string): Promise<void> {
   );
 }
 
-function startTerminal(): void {
+async function startTerminal(): Promise<void> {
   els.signon.hidden = true;
   els.deadZone.hidden = false;
+  signedOn = await store.getConfig();
+  live = new LiveSocket({
+    url: () =>
+      signedOn
+        ? socketUrl(
+            `/api/boards/${encodeURIComponent(signedOn.board)}/units/${encodeURIComponent(signedOn.unitId)}/ws`,
+          )
+        : null,
+    onMessage: (data) => void onPush(data),
+    onChange: (isLive) => {
+      scheduler?.liveChanged();
+      if (isLive) void store.pendingCount().then((n) => n > 0 && scheduler?.kick());
+      void refresh();
+    },
+  });
   scheduler = new SyncScheduler({
     store,
+    isLive: () => live?.isLive ?? false,
     onResult: (outcome) => {
       lastOutcome = outcome;
       void refresh();
     },
   });
+  if (await store.getDeadZone()) live.pause();
   scheduler.start();
+  live.start();
   window.addEventListener('online', () => void refresh());
   window.addEventListener('offline', () => void refresh());
   void refresh();
+}
+
+/** A snapshot pushed by the board. See Store.receiveSnapshot for when it is taken as is. */
+async function onPush(data: string): Promise<void> {
+  let message: LiveMessage;
+  try {
+    message = JSON.parse(data) as LiveMessage;
+  } catch {
+    return;
+  }
+  if (message.type !== 'unit') return;
+  const result = await store.receiveSnapshot(message.snapshot);
+  if (result === 'applied') {
+    lastOutcome = { kind: 'synced', sent: 0 };
+    await store.setSyncState({ ...(await store.getSyncState()), lastSuccessAt: new Date().toISOString() });
+    await refresh();
+  } else if (result === 'pending' || result === 'stale') {
+    // Queued ops or an older snapshot: a sync round reconciles both properly.
+    scheduler?.nudge();
+  }
 }
 
 function buildStaticControls(): void {
@@ -193,8 +236,12 @@ function buildStaticControls(): void {
     const on = !(await store.getDeadZone());
     await store.setDeadZone(on);
     announce(on ? 'Dead zone on. Changes will queue on this device.' : 'Dead zone off. Syncing.');
+    if (on) live?.pause();
     await refresh();
-    if (!on) scheduler?.kick();
+    if (!on) {
+      scheduler?.kick();
+      live?.resume();
+    }
   });
 
   els.signOff.addEventListener('click', async () => {
@@ -203,6 +250,7 @@ function buildStaticControls(): void {
       return;
     }
     scheduler?.stop();
+    live?.stop();
     location.reload();
   });
 }
@@ -292,26 +340,38 @@ async function refresh(): Promise<void> {
   }
 }
 
+/** Failures the crew can act on get their own wording; anything else reads as no connection. */
+const FAILURE_LABELS: Record<string, string> = {
+  board_full: 'Board full, reset it from dispatch',
+  rate_limited: 'Too many requests, retrying',
+};
+
 function renderConnection(pending: number, deadZone: boolean, sync: SyncState): void {
   const online = navigator.onLine && !deadZone;
+  const failure =
+    lastOutcome?.kind === 'failed'
+      ? lastOutcome.error
+      : sync.lastError && !sync.lastSuccessAt
+        ? sync.lastError
+        : null;
   let state: 'deadzone' | 'offline' | 'failing' | 'sending' | 'synced';
   if (deadZone) state = 'deadzone';
   else if (!navigator.onLine) state = 'offline';
-  else if (lastOutcome?.kind === 'failed' || (sync.lastError && !sync.lastSuccessAt)) state = 'failing';
+  else if (failure) state = 'failing';
   else if (pending > 0) state = 'sending';
   else state = 'synced';
 
   const label: Record<typeof state, string> = {
     deadzone: 'Dead zone (simulated)',
     offline: 'No signal',
-    failing: 'No connection, retrying',
+    failing: FAILURE_LABELS[failure ?? ''] ?? 'No connection, retrying',
     sending: 'Sending',
     synced: 'Synced',
   };
   const queued = pending > 0 ? `${pending} queued` : online ? '' : 'Nothing queued';
   const last = sync.lastSuccessAt ? `Last sync ${clock(sync.lastSuccessAt)}` : 'Not synced yet';
   els.conn.dataset.state = state;
-  renderIfChanged(els.conn, [state, queued, last], () => [
+  renderIfChanged(els.conn, [label[state], queued, last], () => [
     h('span', { class: 'conn-icon', 'aria-hidden': 'true' }),
     h('span', { class: 'conn-label', 'data-testid': 'conn-state' }, label[state]),
     queued ? h('span', { class: 'conn-queued', 'data-testid': 'queued' }, queued) : null,
