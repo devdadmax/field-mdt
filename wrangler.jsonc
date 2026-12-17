@@ -27,9 +27,9 @@
   // unique within the Cloudflare account.
   "ratelimits": [
     // Requests to /api/boards/*, including WebSocket upgrades.
-    { "name": "API_LIMIT", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "4201", "simple": { "limit": 120, "period": 60 } },
     // Ops submitted (sync and dispatch), weighted by batch size.
-    { "name": "OPS_LIMIT", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } }
+    { "name": "OPS_LIMIT", "namespace_id": "4202", "simple": { "limit": 300, "period": 60 } }
   ],
   "vars": {
     // Lets a visitor re-seed their own board (it needs the owner secret, see

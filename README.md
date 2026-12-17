@@ -329,7 +329,7 @@ curl https://mdt.hardenwallace.dev/api/health   # {"ok":true,"protocol":1}
 the `BoardDO` Durable Object class (migration `v1`, SQLite storage), the
 custom domain with its DNS record and certificate, and the two rate limiting
 bindings. There are no secrets, KV namespaces or databases to create. The
-rate limit `namespace_id`s (`4101`, `4102`) must not be used by another
+rate limit `namespace_id`s (`4201`, `4202`) must not be used by another
 Worker in the same account with different settings; change them in
 `wrangler.jsonc` if they are.
 
