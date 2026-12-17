@@ -75,6 +75,7 @@ export default defineConfig({
         mdt: resolve(root, 'index.html'),
         dispatch: resolve(root, 'dispatch.html'),
         demo: resolve(root, 'demo.html'),
+        notFound: resolve(root, '404.html'),
       },
     },
   },

@@ -247,3 +247,12 @@ a.tool {
     transform: scale(0.98);
   }
 }
+
+.narrow {
+  max-width: 36rem;
+  margin: 2rem auto;
+}
+
+a {
+  color: var(--text);
+}

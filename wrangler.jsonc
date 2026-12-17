@@ -4,10 +4,18 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Production is the custom domain only: no workers.dev URL, no preview URLs.
+  "routes": [{ "pattern": "mdt.hardenwallace.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    // Only the API runs the Worker. Pages, scripts, the service worker and
+    // the 404 page for unknown paths are served as static assets, which do
+    // not count as Worker requests.
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "404-page"
   },
   "durable_objects": {
     "bindings": [{ "name": "BOARD", "class_name": "BoardDO" }]
@@ -24,7 +32,8 @@
     { "name": "OPS_LIMIT", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } }
   ],
   "vars": {
-    // Lets the demo and the E2E suite re-seed a board. Turn off for anything real.
+    // Lets a visitor re-seed their own board (it needs the owner secret, see
+    // src/shared/visitor.ts). Set to "false" to turn resets off entirely.
     "ALLOW_RESET": "true"
   }
 }
